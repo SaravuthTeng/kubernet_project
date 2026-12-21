@@ -1,3 +1,6 @@
+## initialize setup inventory change from dhcp to static
+## ansible-playbook -i inventory_init_setup setup-k8s-nodes.yml
+
 [ubuntu_k8s_master]
 master01 ansible_host=192.168.79.200 static_ip=192.168.79.100
 
