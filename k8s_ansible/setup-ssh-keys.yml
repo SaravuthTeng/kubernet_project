@@ -1,0 +1,41 @@
+---
+- name: Configure SSH keys and disable password login on k8s_cluster
+  hosts: k8s_cluster
+  become: true
+  tasks:
+    - name: Ensure .ssh directory exists for teng
+      ansible.builtin.file:
+        path: /home/teng/.ssh
+        state: directory
+        owner: teng
+        group: teng
+        mode: '0700'
+
+    - name: Push devops control node public key to all nodes
+      ansible.posix.authorized_key:
+        user: teng
+        state: present
+        key: "{{ lookup('file', '~/.ssh/id_ed25519.pub') }}"
+
+    - name: Generate local Ed25519 SSH keypair on each cluster node
+      community.crypto.openssh_keypair:
+        path: /home/teng/.ssh/id_ed25519
+        type: ed25519
+        owner: teng
+        group: teng
+        mode: '0600'
+
+    - name: Disable SSH password authentication (enforce key-only login)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication'
+        line: 'PasswordAuthentication no'
+        state: present
+      notify: Restart SSH
+
+  handlers:
+    - name: Restart SSH
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+

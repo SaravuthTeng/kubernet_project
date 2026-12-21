@@ -1,0 +1,21 @@
+[ubuntu_k8s_master]
+master01 ansible_host=192.168.79.200 static_ip=192.168.79.100
+
+[ubuntu_k8s_nodes]
+node01 ansible_host=192.168.79.220 static_ip=192.168.79.120
+node02 ansible_host=192.168.79.221 static_ip=192.168.79.121
+
+[k8s_cluster:children]
+ubuntu_k8s_master
+ubuntu_k8s_nodes
+
+[k8s_cluster:vars]
+ansible_user=teng
+ansible_password=123456
+ansible_become_pass=123456
+ansible_become=true
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+netmask_cidr=24
+gateway_ip=192.168.79.1
+dns_servers=["1.1.1.1", "8.8.8.8"]
+ansible_python_interpreter=/usr/bin/python3

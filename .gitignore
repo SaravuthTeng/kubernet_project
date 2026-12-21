@@ -1,0 +1,27 @@
+# Ansible temporary & secret files
+*.retry
+.vault_pass*
+__pycache__/
+*.pyc
+
+# SSH keys & certificates
+*.pem
+*.key
+*.pub
+id_rsa*
+id_ed25519*
+
+# Kubernetes configs, secrets & state
+kubeconfig
+*.kubeconfig
+admin.conf
+super-admin.conf
+*secret*.yaml
+*secret*.yml
+.kube/
+
+# OS & Editor files
+.DS_Store
+.vscode/
+.idea/
+*.swp

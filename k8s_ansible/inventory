@@ -1,0 +1,14 @@
+[ubuntu_k8s_master]
+master01 ansible_host=192.168.79.100
+
+[ubuntu_k8s_nodes]
+node01 ansible_host=192.168.79.120
+node02 ansible_host=192.168.79.121
+
+[k8s_cluster:children]
+ubuntu_k8s_master
+ubuntu_k8s_nodes
+
+[k8s_cluster:vars]
+ansible_user=teng
+ansible_python_interpreter=/usr/bin/python3

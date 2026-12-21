@@ -1,0 +1,99 @@
+---
+- name: Configure hostnames, machine-id, and static IPs for k8s_cluster
+  hosts: k8s_cluster
+  become: true
+  tasks:
+    # 1. Reset Cloned VM Machine ID (Prevents K8s/CNI node collisions)
+    - name: Reset machine-id for cloned VMs
+      ansible.builtin.shell: |
+        truncate -s 0 /etc/machine-id
+        rm -f /var/lib/dbus/machine-id
+        systemd-machine-id-setup
+
+    # 2. Set Hostname & Populate /etc/hosts for Cluster Resolution
+    - name: Set system hostname to match inventory name
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+
+    - name: Update 127.0.1.1 in /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1'
+        line: "127.0.1.1 {{ inventory_hostname }}"
+        state: present
+
+    - name: Add all k8s cluster nodes to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: ".*\\s{{ item }}$"
+        line: "{{ hostvars[item]['static_ip'] }} {{ item }}"
+        state: present
+      loop: "{{ groups['k8s_cluster'] }}"
+
+    # 3. Disable Cloud-Init Network Override & Clean Old Netplan
+    - name: Ensure cloud-init directory exists
+      ansible.builtin.file:
+        path: /etc/cloud/cloud.cfg.d
+        state: directory
+        mode: '0755'
+
+    - name: Disable cloud-init network configuration
+      ansible.builtin.copy:
+        dest: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+        content: "network: {config: disabled}\n"
+        mode: '0644'
+
+    - name: Find existing Netplan YAML files
+      ansible.builtin.find:
+        paths: /etc/netplan
+        patterns: "*.yaml,*.yml"
+      register: old_netplan_files
+
+    - name: Remove old DHCP Netplan files
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ old_netplan_files.files }}"
+
+    # 4. Write Static IP Configuration
+    - name: Write static Netplan config
+      ansible.builtin.copy:
+        dest: /etc/netplan/01-static-ip.yaml
+        mode: '0600'
+        content: |
+          network:
+            version: 2
+            ethernets:
+              {{ ansible_default_ipv4.interface }}:
+                dhcp4: false
+                addresses:
+                  - {{ static_ip }}/{{ netmask_cidr }}
+                routes:
+                  - to: default
+                    via: {{ gateway_ip }}
+                nameservers:
+                  addresses: {{ dns_servers }}
+
+    # 5. Trigger Reboot on Current DHCP IP, Then Reconnect on New Static IP
+    - name: Reboot VM asynchronously to apply static IP, hostname, and machine-id
+      ansible.builtin.shell: "sleep 2 && shutdown -r now"
+      async: 1
+      poll: 0
+
+    - name: Switch Ansible connection target to the new static IP
+      ansible.builtin.set_fact:
+        ansible_host: "{{ static_ip }}"
+
+    - name: Wait for VM to finish rebooting on the new static IP
+      ansible.builtin.wait_for_connection:
+        delay: 10
+        timeout: 180
+
+    - name: Verify final hostname and static IP
+      ansible.builtin.command: hostnamectl --static
+      register: final_hostname
+
+    - name: Confirm node status
+      ansible.builtin.debug:
+        msg: "{{ final_hostname.stdout }} is online at {{ ansible_host }}"
+
