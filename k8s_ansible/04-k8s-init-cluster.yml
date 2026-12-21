@@ -1,0 +1,72 @@
+---
+- name: Initialize Control Plane on master01 and Install Cilium CNI
+  hosts: ubuntu_k8s_master
+  become: true
+  vars:
+    pod_network_cidr: "10.244.0.0/16"
+    apiserver_advertise_address: "192.168.79.100"
+    cilium_cli_version: "v0.20.3"
+    cilium_version: "1.18.18"
+  tasks:
+    - name: Initialize Kubernetes cluster with kubeadm
+      ansible.builtin.command: >
+        kubeadm init
+        --apiserver-advertise-address={{ apiserver_advertise_address }}
+        --pod-network-cidr={{ pod_network_cidr }}
+      args:
+        creates: /etc/kubernetes/admin.conf
+
+    - name: Create .kube directory for user teng
+      ansible.builtin.file:
+        path: /home/teng/.kube
+        state: directory
+        owner: teng
+        group: teng
+        mode: '0755'
+
+    - name: Copy admin.conf to teng's kubeconfig
+      ansible.builtin.copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /home/teng/.kube/config
+        remote_src: true
+        owner: teng
+        group: teng
+        mode: '0600'
+
+    - name: Download and install Cilium CLI binary
+      ansible.builtin.unarchive:
+        src: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz"
+        dest: /usr/local/bin
+        remote_src: true
+        creates: /usr/local/bin/cilium
+
+    - name: Install Cilium CNI onto the cluster
+      become: false
+      ansible.builtin.command: >
+        cilium install
+        --version {{ cilium_version }}
+        --set ipam.operator.clusterPoolIPv4PodCIDRList={{ pod_network_cidr }}
+      register: cilium_install
+      changed_when: "'Installed Cilium' in cilium_install.stdout"
+      failed_when:
+        - cilium_install.rc != 0
+        - "'already exists' not in cilium_install.stderr"
+        - "'cannot reuse a name that is still in use' not in cilium_install.stderr"
+
+    - name: Generate kubeadm join command for worker nodes
+      ansible.builtin.command: kubeadm token create --print-join-command
+      register: join_command_raw
+
+    - name: Save join command as a host fact
+      ansible.builtin.set_fact:
+        k8s_join_command: "{{ join_command_raw.stdout }}"
+
+- name: Join Worker Nodes (node01, node02) to the Cluster
+  hosts: ubuntu_k8s_nodes
+  become: true
+  tasks:
+    - name: Join worker node to Kubernetes cluster
+      ansible.builtin.command: "{{ hostvars['master01']['k8s_join_command'] }}"
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+
